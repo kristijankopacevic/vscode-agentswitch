@@ -1,20 +1,140 @@
 # AgentSwitch
 
-Switch accounts for **Codex** and **Claude Code** — extension and CLI, both at once —
-and track usage, cost, and rate-limit windows per account. One extension, replacing
-separate Codex-only and Claude-only switchers.
+**Manage Codex and Claude Code accounts from one VS Code extension.**
 
-> **Status: v0.4.4.** Login, logout, adding, and removing accounts are all built now —
-> the extension was silently never registering with VS Code through v0.3, which is
-> why those looked broken; see the v0.3 → v0.4 notes below for what was actually a bug
-> versus what was genuinely missing. The logic layer (155 tests) is unit-tested; the VS
-> Code UI itself (status bar, quick pick, webview, terminal launching) is type-checked
-> and packaged but has not been interactively clicked through — install the `.vsix`
-> and try it. Known gaps: Codex cost isn't shown (tokens only — no pricing table yet),
-> macOS isn't supported yet (Windows and Linux are), and login success can't be
-> detected automatically — the extension offers to save an account after launching
-> login rather than knowing when you've actually finished.
->
+Save account profiles, switch the account used by your extension and CLI, and see
+usage for both tools in your status bar. Open one dashboard for saved accounts,
+usage by project, switch history, and Claude's locally recorded cost total.
+
+[Download a VSIX](https://github.com/kristijankopacevic/vscode-agentswitch/releases) ·
+[Design and limitations](docs/design.md) ·
+[Report an issue](https://github.com/kristijankopacevic/vscode-agentswitch/issues)
+
+## See the active account at a glance
+
+An illustrative status bar display using example account labels and values.
+
+```text
+Codex: Work · 5h ~4k tok · 83% left · 7d ~340k tok · 58% left
+Claude: Personal · 5h ~8k tok · 7d ~120k tok
+```
+
+Click either tool to switch accounts. Use **AgentSwitch: Show All Accounts** to
+see both tools together, or **AgentSwitch: Show Usage Dashboard** for the full view.
+
+| Data | What it means |
+|---|---|
+| Codex percentage remaining | Latest rate-limit value recorded by Codex locally |
+| Codex token counts beside each window | Rolling estimates from recent Codex sessions |
+| Claude 5h and 7d token counts | Rolling estimates from local transcript usage |
+| Claude cost | Total from Claude's local stats cache, when available |
+| Codex cost | Currently unavailable |
+
+Usage attribution starts when AgentSwitch is installed. Earlier usage appears as
+unattributed. Local data can lag behind a running session. See the
+[design](docs/design.md) for collection and attribution details.
+
+## Install and switch your first account
+
+Use **VS Code 1.90 or newer** on Windows or Linux, with Codex or Claude Code already
+installed. Node 20 or newer is required for development. macOS is unsupported.
+
+1. Download the `.vsix` from [Releases](https://github.com/kristijankopacevic/vscode-agentswitch/releases).
+   If a packaged release is unavailable, build from source using the commands below.
+2. In VS Code, open Extensions, choose **… → Install from VSIX**, and select the file.
+   Run **Developer: Reload Window** after installation.
+3. Run **AgentSwitch: Switch Account**, select a tool, then **Add current account…**
+   to save your existing sign-in. If you have not signed in, run **AgentSwitch: Log In**.
+4. Run **AgentSwitch: Add Another Account** for the guided save, logout, login, and
+   save flow. Complete the login in the terminal before choosing **Save account**.
+5. Finish active work and close running CLI sessions for that tool. Select your
+   saved account, reload VS Code, and start a fresh CLI session to use the switch.
+
+The extension launches each tool's normal login command and asks when you are ready
+to save. It cannot automatically detect that login completed. Codex login currently
+locates its CLI inside the installed OpenAI ChatGPT extension. Claude login uses
+`claude auth login` from your PATH.
+
+## Commands
+
+Open the Command Palette and type `AgentSwitch`.
+
+| Command | Action |
+|---|---|
+| **AgentSwitch: Switch Account** | Choose a tool and switch, save, or remove a profile |
+| **AgentSwitch: Show All Accounts** | Browse saved profiles for both tools and switch directly |
+| **AgentSwitch: Show Usage Dashboard** | View usage, account actions, project totals, and switch history |
+| **AgentSwitch: Log In** | Launch the selected tool's login in a terminal |
+| **AgentSwitch: Log Out** | Launch logout, with a warning for an unsaved account |
+| **AgentSwitch: Add Another Account** | Save the current account and guide a new sign-in |
+
+Imported profiles from `dondakeltd.vscode-codex-switcher` retain account identities.
+Each needs one sign-in because saved credentials cannot be read across extensions.
+When saving a signed-in account, AgentSwitch can attach it to a profile marked as
+needing sign-in.
+
+## Credential handling
+
+Saved account snapshots use VS Code's SecretStorage. Applying a profile writes the
+active credentials to the files that the tools normally use on Windows and Linux.
+
+| Tool | Active credential file | Switching behavior |
+|---|---|---|
+| Codex | `~/.codex/auth.json` | Replace with the selected snapshot |
+| Claude Code | `~/.claude/.credentials.json` | Update `claudeAiOauth` and `organizationUuid`, preserving other fields including `mcpOAuth` |
+
+Running clients can cache credentials and overwrite a switch, which is why the
+restart step matters. Use one account switcher per tool to avoid competing writes.
+Only save accounts you are authorized to use. Treat saved snapshots and the active
+credential files as sensitive, and keep them out of issues and screen recordings.
+
+The repository includes a CI check for token-shaped strings. For implementation
+details, read [the vault and storage design](docs/design.md).
+
+## Troubleshooting and current limits
+
+| Symptom | Next step |
+|---|---|
+| Commands or status bar items are missing | Reload VS Code after installing the current VSIX |
+| Add account does nothing useful | Finish the tool's normal login, then save the current account |
+| An imported profile says it needs sign-in | Sign in and attach that live account to the imported profile |
+| The old account returns after switching | Close existing CLI sessions, switch again, and reload VS Code |
+| Codex CLI cannot be found | Check that the OpenAI ChatGPT extension is installed, then consult the platform section in `docs/design.md` |
+| No usage or rate-limit value yet | Run a session and allow local usage data to update |
+
+Windows and Linux paths are covered by unit tests, with CI configured for both
+platforms. The Linux Codex binary folder candidates still need validation against a
+real installation. macOS requires additional credential support. Login completion
+and duplicate underlying accounts are not automatically detected.
+
+The logic layer has unit tests. Interactive VS Code UI validation is still pending,
+including the status bar, account picker, dashboard, and launched login terminals.
+Version 0.4.4 is the current source version.
+
+## Build and contribute
+
+Clone this repository and use the existing lock file.
+
+```sh
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run check:no-secrets
+npm run build
+npm run package
+```
+
+`npm run package` performs its checks and produces a VSIX for local installation.
+See [docs/design.md](docs/design.md) before changing credential storage or usage
+attribution. When reporting a bug, include the OS, VS Code version, extension
+version, and reproduction steps with account details and tokens removed.
+
+## Release history
+
+<details>
+<summary>Changes through v0.4.4</summary>
+
 > **v0.3 → v0.4:** four real defects, found from a report of "can't log in, add, or
 > delete accounts":
 > 1. `captureLive()` threw uncaught on a missing/empty/invalid credential file, so "Add
@@ -92,94 +212,8 @@ separate Codex-only and Claude-only switchers.
 > `onStartupFinished`. Also added a third status bar item and an all-accounts view
 > across both tools, and active-account markers in every picker.
 
-## Why one extension
-
-Both tools' VS Code extensions and CLIs read the *same* credential file, so switching one
-file switches both surfaces:
-
-- Codex → `~/.codex/auth.json`
-- Claude Code → `~/.claude/.credentials.json`
-
-Claude Code's credentials file also holds `mcpOAuth` (logins for MCP servers, e.g. Power
-BI) alongside the account token. Those belong to you and to the server, not to whichever
-account is billing — so a switch **never touches `mcpOAuth`**; only `claudeAiOauth` and
-`organizationUuid` change.
-
-## Using it
-
-1. Install the `.vsix` (Extensions view → `...` → Install from VSIX), or build one
-   yourself with `npm run package`.
-2. If you have `dondakeltd.vscode-codex-switcher` installed, its Codex account
-   identities are imported automatically on first activation — each needs one
-   sign-in before it can be switched to, since tokens can't be read across
-   extensions' SecretStorage.
-3. Three status bar items appear on the bottom-right (bottom-left in some themes):
-   **Codex: `<account>` · 5h ~_N_k tok · _N_% left · 7d ~_N_k tok · _N_% left**,
-   **Claude: `<account>` · 5h ~_N_k tok · 7d ~_N_k tok**, and **All Accounts** — click
-   any of them.
-   - Codex shows both halves: the percentage remaining is exact, straight from Codex's
-     own rate-limit data; the token count next to it is estimated from your recent
-     Codex sessions (Codex doesn't report a token count itself). Claude shows only
-     tokens, no percentage — Claude has no exact rate-limit feed on disk, so there's no
-     known cap to be a percentage *of*; showing a fake one would be worse than showing
-     the honest number.
-   - Clicking Codex or Claude opens that tool's picker: switch, add the currently
-     signed-in account, or remove one. The active account is marked **● Active**, and
-     hovering either item shows every saved account for that tool plus the full
-     rate-limit breakdown.
-   - Clicking **All Accounts** (or running **AgentSwitch: Show All Accounts**) lists
-     every saved account for *both* tools together, active ones marked — pick one to
-     switch straight to it.
-4. **Never signed in yet, or want a second account?**
-   - **AgentSwitch: Log In** — pick a tool, and it opens a terminal running the real
-     login (`claude auth login` or `codex login`) so you can complete the actual
-     sign-in. Afterward it offers to save the result as a profile.
-   - **AgentSwitch: Add Another Account** — the guided path for going from one account
-     to two: saves the current one if it isn't saved yet, logs out, logs back in as
-     someone else, then offers to save that too. Each step can be cancelled.
-   - **AgentSwitch: Log Out** — warns first if the live account isn't saved to any
-     profile, since logging out then would lose access to it.
-   - **"Add current account…"** (in the Switch Account picker, or the dashboard) now
-     checks for a needs-sign-in profile first and offers to attach to it — so
-     accounts imported from `codex-switcher` (or any other needs-sign-in profile) can
-     actually become usable, instead of always creating a duplicate.
-5. **AgentSwitch: Show Usage Dashboard** — an interactive panel: overview totals,
-   both tools' rate-limit windows, and every saved account with **Switch** (or a
-   **Sign in** button for a needs-sign-in profile) and **Remove** next to it — plus
-   an **Add current account** / **Log in…** pair per tool at the top, per-project
-   breakdown, and switch history. Every action here calls the exact same code the
-   status bar picker uses. Removing asks for confirmation first.
-6. After switching, reload the window and restart any running CLI session for that
-   tool — both Codex and Claude Code cache credentials in memory and can overwrite a
-   fresh switch if left running.
-
-If you're replacing `vscode-codex-switcher`, `claudeswap`, or `claude-code-usage`,
-uninstall them first — two extensions writing the same credential file will fight
-each other, and that failure looks like random logouts.
-
-## Design
-
-The full design, including what data is available locally for usage/rate-limit tracking
-and what's intentionally out of scope, is in
-[`docs/design.md`](docs/design.md).
-
-## Development
-
-```
-npm install
-npm test          # vitest
-npm run typecheck  # tsc --noEmit
-npm run lint       # eslint
-npm run build      # esbuild bundle
-npm run package    # full check + vsce package
-```
-
-## Security
-
-Tokens live only in VS Code's SecretStorage (OS-encrypted) — never in a plaintext
-profile file. `scripts/check-no-secrets.js` runs in CI on every push and fails the
-build if anything token-shaped is about to be committed.
+</details>
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
